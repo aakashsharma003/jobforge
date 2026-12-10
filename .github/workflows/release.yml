@@ -1,0 +1,77 @@
+# Builds the desktop app for Windows, macOS (Apple silicon and Intel) and Linux, each with the Python backend packed
+# inside (no Python needed on the user's computer), and publishes them as a GitHub release.
+# Runs when a version tag is pushed (git tag v0.2.0 && git push origin v0.2.0), or by hand from the Actions tab.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: Linux }
+          - { os: windows-latest, name: Windows }
+          - { os: macos-14, name: macOS (Apple silicon) }
+          - { os: macos-15-intel, name: macOS (Intel) }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+
+      - name: Backend executable
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[search,app,package]"
+          python packaging/build_backend.py
+
+      - name: Backend works without Python (opens a browser)
+        shell: bash
+        run: app/src-tauri/binaries/jobforge-backend-* selfcheck
+
+      - name: App dependencies
+        working-directory: app
+        run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          args: --config src-tauri/tauri.bundle.conf.json
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: JobForge ${{ github.ref_name }}
+          releaseBody: |
+            Download the file for your computer below, then follow the install steps in the README:
+            https://github.com/${{ github.repository }}#install-the-desktop-app
+
+            - **Windows:** `JobForge_*_x64-setup.exe`
+            - **macOS:** `JobForge_*_aarch64.dmg` (Apple silicon: M1 and later) or `JobForge_*_x64.dmg` (Intel)
+            - **Linux:** `.deb` (Ubuntu, Debian), `.rpm` (Fedora), or `.AppImage` (any distribution)
+
+            These builds aren't code-signed yet, so Windows and macOS warn the first time you open them. The README
+            says how to open them anyway.
+          releaseDraft: false
+          prerelease: false
