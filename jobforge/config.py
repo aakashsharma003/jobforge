@@ -62,6 +62,7 @@ class Config:
     skip_platforms: list[str] = field(default_factory=list)  # platforms you switched off: never applied on
     search_titles: list[str] = field(default_factory=list)  # what "Find jobs" looks for (empty: your resume's targets)
     search_location: str = ""
+    failure_log: bool = True  # beta: explain every failed application in ~/.jobforge/logs/failures.log
     headless: bool = False
     live_view: bool = True  # border, status bar and shield in the tab JobForge works in (off when headless)
     live_dwell_ms: int = 250  # how long the highlight shows before each action

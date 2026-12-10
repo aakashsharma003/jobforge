@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../components/ui";
 import { api, put } from "./api";
-import type { Account, Connections, MeResponse, Onboarding, Answer, Application, Job, JobDetail, Overview, ProfileData, Question, Settings } from "./types";
+import type { Account, Connections, Failures, MeResponse, Onboarding, Answer, Application, Job, JobDetail, Overview, ProfileData, Question, Settings } from "./types";
 
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => api<Overview>("/api/overview"),
   refetchInterval: 15000 });
@@ -29,6 +29,8 @@ export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<MeRes
 export const useOnboarding = () => useQuery({ queryKey: ["onboarding"], queryFn: () => api<Onboarding>("/api/onboarding") });
 export const useSystem = () => useQuery({ queryKey: ["system"], queryFn: () =>
   api<{ os: string; browser: { chrome: boolean; chrome_path: string; chromium: boolean } }>("/api/system") });
+export const useFailures = () => useQuery({ queryKey: ["failures"], queryFn: () => api<Failures>("/api/failures"),
+  refetchInterval: 15000 });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api<Settings>("/api/settings") });
 
 /** A call that changes something: errors become a toast, success refreshes every screen. */

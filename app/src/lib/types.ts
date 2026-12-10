@@ -20,6 +20,10 @@ export interface Job {
   posted_at: string | null;
   last_outcome: string | null;
   platform: string;
+  /** The job board it was found on (Indeed, LinkedIn, Naukri), when a search found it. */
+  found_on: string | null;
+  /** The switched-off platform that rules it out, if any. */
+  off: string | null;
 }
 
 export interface Application {
@@ -163,6 +167,7 @@ export interface Settings {
     skip_platforms: string[];
     search_titles: string[];
     search_location: string;
+    failure_log: boolean;
     headless: boolean;
     live_view: boolean;
     live_dwell_ms: number;
@@ -196,6 +201,8 @@ export interface PlatformInfo {
   level: "full" | "engine" | "login" | "parked";
   how: string;
   jobs: number;
+  /** Jobs found on this board (searches), wherever their application lives. */
+  found: number;
   applied: number;
   ready: number;
   needs_input: number;
@@ -235,4 +242,28 @@ export interface Onboarding {
   missing_details: string[];
   pending: number;
   jobs_waiting: number;
+}
+
+/** One failed application, explained (beta failure log). */
+export interface FailureEntry {
+  at: string; job_id: string; title: string; company: string; url: string; platform: string; found_on: string;
+  mode: string; status: string; reason: string; summary: string;
+  kind: "missing_data" | "capability" | "site" | "setup" | "bug";
+  gap: string; why: string; fix: string; missing: string[]; steps: number; seconds: number; model: string;
+  proof: string; last_steps: string[];
+}
+
+export interface Failures {
+  enabled: boolean;
+  entries: FailureEntry[];
+  summary: {
+    total: number;
+    kinds: Partial<Record<FailureEntry["kind"], number>>;
+    gaps: { gap: string; kind: FailureEntry["kind"]; count: number; why: string; fix: string; platforms: [string, number][] }[];
+    missing: [string, number][];
+    platforms: [string, number][];
+  };
+  log_path: string;
+  folder: string;
+  history_failures: number;
 }

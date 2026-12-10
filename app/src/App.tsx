@@ -1,5 +1,5 @@
 import {
-  Briefcase, CircleHelp, History, KeyRound, LayoutDashboard, Plug, Rocket, Settings as SettingsIcon, UserRound,
+  Briefcase, CircleHelp, History, KeyRound, ScrollText, LayoutDashboard, Plug, Rocket, Settings as SettingsIcon, UserRound,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentBar } from "./components/Activity";
@@ -13,6 +13,7 @@ import { ConnectionsPage } from "./pages/Connections";
 import { Onboarding } from "./pages/Onboarding";
 import { ApplyPage } from "./pages/Apply";
 import { DashboardPage } from "./pages/Dashboard";
+import { FailuresPage } from "./pages/Failures";
 import { HistoryPage } from "./pages/History";
 import { JobsPage } from "./pages/Jobs";
 import { ProfilePage } from "./pages/Profile";
@@ -20,7 +21,7 @@ import { QuestionsPage } from "./pages/Questions";
 import { SettingsPage } from "./pages/Settings";
 
 export type Page = "dashboard" | "jobs" | "apply" | "questions" | "profile" | "connections" | "accounts" | "history"
-  | "settings";
+  | "failures" | "settings";
 export type Go = (p: Page, opts?: { jobIds?: string[] }) => void;
 
 const NAV: { id: Page; label: string; icon: ReactNode; group?: string }[] = [
@@ -32,6 +33,7 @@ const NAV: { id: Page; label: string; icon: ReactNode; group?: string }[] = [
   { id: "connections", label: "Connections", icon: <Plug className="size-[18px]" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound className="size-[18px]" /> },
   { id: "history", label: "History", icon: <History className="size-[18px]" /> },
+  { id: "failures", label: "Failure log", icon: <ScrollText className="size-[18px]" /> },
   { id: "settings", label: "Settings", icon: <SettingsIcon className="size-[18px]" /> },
 ];
 
@@ -67,6 +69,8 @@ export default function App() {
       return <span className="num rounded-md bg-accent px-1.5 text-[11px] font-semibold text-white">{ov.pending_questions}</span>;
     if (id === "apply" && (live.review || ov?.review))
       return <span className="rounded-md bg-ok px-1.5 font-mono text-[10px] font-semibold uppercase text-white">review</span>;
+    if (id === "failures")
+      return <span className="rounded-md border border-line px-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-faint">beta</span>;
     if (id === "apply" && run?.running)
       return <span className="pulse-dot size-2 rounded-full bg-brand text-brand" />;
     return null;
@@ -132,6 +136,7 @@ export default function App() {
           {page === "connections" && <ConnectionsPage go={go} />}
           {page === "accounts" && <AccountsPage />}
           {page === "history" && <HistoryPage />}
+          {page === "failures" && <FailuresPage go={go} />}
           {page === "settings" && <SettingsPage />}
         </div>
       </main>
