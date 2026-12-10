@@ -232,4 +232,7 @@ export interface Onboarding {
   done: boolean;
   home: string;
   steps: { ai: boolean; resume: boolean; details: boolean; answers: boolean; preferences: boolean; gmail: boolean; browser: boolean };
+  missing_details: string[];
+  pending: number;
+  jobs_waiting: number;
 }

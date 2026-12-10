@@ -28,13 +28,19 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
   );
 }
 
-export function PersonalFields({ data, patch }: { data: MeData; patch: Patch }) {
+export const REQUIRED_PERSONAL = ["first_name", "last_name", "email", "phone"];
+
+/** Contact fields; `keys` limits which (the required ones in setup, all of them in Profile). */
+export function PersonalFields({ data, patch, keys, errors }:
+  { data: MeData; patch: Patch; keys?: string[]; errors?: Record<string, string> }) {
   const set = (k: string, v: string) => patch((d) => ({ ...d, personal: { ...d.personal, [k]: v } }));
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {PERSONAL.map(([k, label, ph]) => (
-        <Labeled key={k} label={<>{label}{["first_name", "email", "phone"].includes(k) && <span className="text-accent"> *</span>}</>}>
-          <Input value={data.personal[k] ?? ""} placeholder={ph} onChange={(e) => set(k, e.target.value)} />
+      {PERSONAL.filter(([k]) => !keys || keys.includes(k)).map(([k, label, ph]) => (
+        <Labeled key={k} hint={errors?.[k] && <span className="text-bad">{errors[k]}</span>}
+          label={<>{label}{REQUIRED_PERSONAL.includes(k) && <span className="text-accent"> *</span>}</>}>
+          <Input value={data.personal[k] ?? ""} placeholder={ph} onChange={(e) => set(k, e.target.value)}
+            type={k === "email" ? "email" : k === "phone" ? "tel" : "text"} aria-invalid={!!errors?.[k]} />
         </Labeled>
       ))}
     </div>
@@ -152,29 +158,32 @@ const UPFRONT: Record<string, { label: string; kind: "text" | "choice" | "date";
 const toIso = (dmy: string) => { const m = dmy.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
 const toDmy = (iso: string) => { const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
+/** One question, with the right control for it: choices as buttons, dates as a date picker, the rest as text. */
+export function AnswerField({ question, value, onChange, autoFocus }:
+  { question: string; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+  const spec = UPFRONT[question] ?? { label: question, kind: "text" as const };
+  return (
+    <Labeled label={spec.label} hint={spec.hint}>
+      {spec.kind === "date" ? (
+        <Input type="date" value={toIso(value)} onChange={(e) => onChange(toDmy(e.target.value))} />
+      ) : spec.kind === "choice" ? (
+        <div className="flex flex-wrap gap-1.5">
+          {spec.options!.map((o) => (
+            <button key={o} type="button" onClick={() => onChange(value === o ? "" : o)} aria-pressed={value === o}
+              className={cx("h-9 cursor-pointer rounded-[10px] border px-3 text-[13px] font-semibold transition",
+                value === o ? "border-ink bg-ink text-bg" : "border-line bg-white text-dim hover:border-line-2 hover:text-ink")}>{o}</button>
+          ))}
+        </div>
+      ) : <Input autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} />}
+    </Labeled>
+  );
+}
+
 export function UpfrontAnswers({ data, patch, questions }: { data: MeData; patch: Patch; questions: string[] }) {
   const set = (q: string, v: string) => patch((d) => ({ ...d, answers: { ...d.answers, [q]: v } }));
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {questions.map((q) => {
-        const spec = UPFRONT[q] ?? { label: q, kind: "text" as const };
-        const v = data.answers[q] ?? "";
-        return (
-          <Labeled key={q} label={spec.label} hint={spec.hint}>
-            {spec.kind === "date" ? (
-              <Input type="date" value={toIso(v)} onChange={(e) => set(q, toDmy(e.target.value))} />
-            ) : spec.kind === "choice" ? (
-              <div className="flex flex-wrap gap-1.5">
-                {spec.options!.map((o) => (
-                  <button key={o} onClick={() => set(q, v === o ? "" : o)} aria-pressed={v === o}
-                    className={cx("h-9 cursor-pointer rounded-[10px] border px-3 text-[13px] font-semibold transition",
-                      v === o ? "border-ink bg-ink text-bg" : "border-line bg-white text-dim hover:border-line-2 hover:text-ink")}>{o}</button>
-                ))}
-              </div>
-            ) : <Input value={v} onChange={(e) => set(q, e.target.value)} />}
-          </Labeled>
-        );
-      })}
+      {questions.map((q) => <AnswerField key={q} question={q} value={data.answers[q] ?? ""} onChange={(v) => set(q, v)} />)}
     </div>
   );
 }

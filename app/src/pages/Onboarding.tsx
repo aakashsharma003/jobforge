@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  AddressFields, Chips, EducationEditor, ExperienceEditor, PersonalFields, Section, UpfrontAnswers, type Patch,
+  AddressFields, Chips, EducationEditor, ExperienceEditor, PersonalFields, REQUIRED_PERSONAL, Section, UpfrontAnswers, type Patch,
 } from "../components/DetailsForm";
 import { Button, Input, Labeled, Notice, Switch, cx, useToast } from "../components/ui";
 import { api, openExternal, post, put } from "../lib/api";
@@ -15,19 +15,21 @@ import { useMe, useOnboarding, useOverview, useSettings, useSystem } from "../li
 import { useLive } from "../lib/live";
 import type { MeData } from "../lib/types";
 
+// Required: what JobForge can't apply without. The rest has good defaults, or is asked when a form needs it.
 const STEPS = [
-  { id: "welcome", label: "Welcome", icon: <Sparkles className="size-4" /> },
-  { id: "ai", label: "AI provider", icon: <Bot className="size-4" /> },
-  { id: "resume", label: "Your resume", icon: <FileText className="size-4" /> },
-  { id: "details", label: "Contact details", icon: <UserRound className="size-4" /> },
-  { id: "career", label: "Experience & skills", icon: <Briefcase className="size-4" /> },
-  { id: "answers", label: "Only you know", icon: <CircleHelp className="size-4" /> },
-  { id: "prefs", label: "Jobs you want", icon: <MapPin className="size-4" /> },
-  { id: "platforms", label: "Platforms", icon: <ToggleRight className="size-4" /> },
-  { id: "gmail", label: "Gmail (optional)", icon: <Mail className="size-4" /> },
-  { id: "browser", label: "Browser", icon: <Globe className="size-4" /> },
-  { id: "done", label: "Ready", icon: <Rocket className="size-4" /> },
+  { id: "welcome", label: "Welcome", icon: <Sparkles className="size-4" />, required: false },
+  { id: "ai", label: "AI provider", icon: <Bot className="size-4" />, required: true },
+  { id: "resume", label: "Your resume", icon: <FileText className="size-4" />, required: true },
+  { id: "details", label: "Contact details", icon: <UserRound className="size-4" />, required: true },
+  { id: "career", label: "Experience", icon: <Briefcase className="size-4" />, required: false },
+  { id: "answers", label: "Only you know", icon: <CircleHelp className="size-4" />, required: false },
+  { id: "prefs", label: "Jobs you want", icon: <MapPin className="size-4" />, required: false },
+  { id: "platforms", label: "Platforms", icon: <ToggleRight className="size-4" />, required: false },
+  { id: "gmail", label: "Gmail", icon: <Mail className="size-4" />, required: false },
+  { id: "browser", label: "Browser", icon: <Globe className="size-4" />, required: false },
+  { id: "done", label: "Ready", icon: <Rocket className="size-4" />, required: false },
 ] as const;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type StepId = (typeof STEPS)[number]["id"];
 
 const KEY_LINKS: Record<string, { url: string; note: string }> = {
@@ -46,10 +48,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [me, setMe] = useState<MeData | null>(null);
   const [upfront, setUpfront] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const meQuery = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const i = STEPS.findIndex((s) => s.id === step);
+
+  // Setup in progress until Finish: an older install with everything in place counts as set up, but not this one.
+  useEffect(() => { post("/api/onboarding", { done: false }).catch(() => {}); }, []);
 
   useEffect(() => {
     if (meQuery.data && !dirty) {
@@ -58,10 +64,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
   }, [meQuery.data, dirty]);
 
-  const patch: Patch = (fn) => { setDirty(true); setMe((d) => (d ? fn(d) : d)); };
+  const patch: Patch = (fn) => { setDirty(true); setErrors({}); setMe((d) => (d ? fn(d) : d)); };
 
   const saveMe = async () => {
-    if (!me || !dirty) return true;
+    // Saved when changed, and once at first even unchanged: what the resume said becomes your details file.
+    if (!me || (!dirty && meQuery.data?.source !== "resume")) return true;
     try {
       await put("/api/me", me);
       setDirty(false);
@@ -73,12 +80,30 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
   };
 
+  const check = () => {
+    if (step !== "details" || !me) return true;
+    const p = me.personal;
+    const found: Record<string, string> = {};
+    for (const k of REQUIRED_PERSONAL) if (!(p[k] ?? "").trim()) found[k] = "Needed: forms ask for it";
+    if ((p.email ?? "").trim() && !EMAIL.test(p.email.trim())) found.email = "That doesn't look like an email address";
+    if ((p.phone ?? "").trim() && (p.phone.replace(/\D/g, "").length < 7)) found.phone = "That phone number looks too short";
+    setErrors(found);
+    return Object.keys(found).length === 0;
+  };
+  const move = (to: number) => setStep(STEPS[Math.max(0, Math.min(STEPS.length - 1, to))].id);
   const go = async (to: number) => {
+    if (to > i && !check()) return;
     if (["details", "career", "answers"].includes(step) && !(await saveMe())) return;
-    setStep(STEPS[Math.max(0, Math.min(STEPS.length - 1, to))].id);
+    move(to);
   };
   const next = () => go(i + 1);
   const back = () => go(i - 1);
+  const skip = () => {  // leave this step as it was: nothing typed here is saved
+    setErrors({});
+    if (dirty) { setDirty(false); if (meQuery.data) setMe(meQuery.data.data); }
+    move(i + 1);
+  };
+  const current = STEPS[i];
 
   const finish = async () => {
     await post("/api/onboarding", { done: true });
@@ -113,7 +138,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                   done(s.id) ? "bg-ok text-white" : s.id === step ? "bg-brand text-white" : "bg-panel-2 text-faint")}>
                   {done(s.id) ? <Check className="size-3" /> : n + 1}
                 </span>
-                {s.label}
+                <span className="flex-1 text-left">{s.label}</span>
+                {!s.required && !["welcome", "done"].includes(s.id) && <span className="text-[10px] font-medium text-faint">optional</span>}
               </button>
             </li>
           ))}
@@ -126,23 +152,36 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
       <main className="min-w-0 flex-1 overflow-auto">
         <div key={step} className="anim-fade mx-auto max-w-[860px] px-10 py-10">
-          <div className="eyebrow mb-2">Step {i + 1} of {STEPS.length}</div>
+          <div className="eyebrow mb-2">
+            Step {i + 1} of {STEPS.length}
+            {!["welcome", "done"].includes(step) && <span className={cx("ml-2", current.required ? "text-accent" : "text-faint")}>
+              · {current.required ? "required" : "optional"}</span>}
+          </div>
           {step === "welcome" && <Welcome />}
           {step === "ai" && <AiStep />}
-          {step === "resume" && <ResumeStep onRead={() => { setDirty(false); meQuery.refetch(); }} />}
+          {step === "resume" && <ResumeStep onRead={() => { setDirty(false); meQuery.refetch(); }} goAi={() => setStep("ai")} />}
           {step === "details" && (me ? <>
-            <Title t="How should employers *reach you?*" s="Read from your resume. Fix anything that's off: these go on every form." />
-            <Section title="Contact"><PersonalFields data={me} patch={patch} /></Section>
-            <Section title="Address" hint="Many forms ask for it. Leave out what you'd rather not share: JobForge asks before guessing."><AddressFields data={me} patch={patch} /></Section>
+            <Title t="How should employers *reach you?*" s="Read from your resume. Check these four: every form asks for them." />
+            <Section title="Contact"><PersonalFields data={me} patch={patch} keys={REQUIRED_PERSONAL} errors={errors} /></Section>
+            <details className="group rounded-2xl border border-line bg-panel">
+              <summary className="cursor-pointer list-none px-5 py-4 text-[13.5px] font-semibold">
+                <span className="mr-2 inline-block transition group-open:rotate-90">›</span>
+                Links and address <span className="font-normal text-faint">· optional, many forms ask</span>
+              </summary>
+              <div className="space-y-5 px-5 pb-5">
+                <PersonalFields data={me} patch={patch} keys={["linkedin", "github", "website"]} />
+                <AddressFields data={me} patch={patch} />
+              </div>
+            </details>
           </> : <NeedResume go={() => setStep("resume")} />)}
           {step === "career" && (me ? <>
-            <Title t="Your experience, *as forms want it.*" s="Workday and others ask for every job and degree separately. Dates as MM/YYYY." />
+            <Title t="Your experience, *as forms want it.*" s="Read from your resume: check it, or skip. Workday and others ask for every job and degree separately. Dates as MM/YYYY." />
             <Section title="Work experience"><ExperienceEditor data={me} patch={patch} /></Section>
             <Section title="Education"><EducationEditor data={me} patch={patch} /></Section>
             <Section title="Skills" hint="Used to rank jobs and to answer skill questions."><Chips values={me.skills} placeholder="Java, Spring Boot, SQL…" onChange={(v) => patch((d) => ({ ...d, skills: v }))} /></Section>
           </> : <NeedResume go={() => setStep("resume")} />)}
           {step === "answers" && (me ? <>
-            <Title t="Things only *you* can answer." s="JobForge never guesses these. Answer once, and every form that asks gets your answer." />
+            <Title t="Things only *you* can answer." s="JobForge never guesses these. Answer what you can now; anything left is asked when you open the app, and when a form needs it." />
             <UpfrontAnswers data={me} patch={patch} questions={upfront} />
           </> : <NeedResume go={() => setStep("resume")} />)}
           {step === "prefs" && <PrefsStep />}
@@ -154,10 +193,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <div className="mt-10 flex items-center gap-3 border-t border-line pt-6">
             {i > 0 && <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={back}>Back</Button>}
             <div className="flex-1" />
-            {dirty && <span className="text-[12px] text-faint">Saved when you continue</span>}
+            {Object.keys(errors).length > 0 && <span className="text-[12.5px] font-medium text-bad">Fill in the marked fields, or skip</span>}
+            {dirty && !Object.keys(errors).length && <span className="text-[12px] text-faint">Saved when you continue</span>}
+            {!["welcome", "done"].includes(step) && (!done(step) || dirty || Object.keys(errors).length > 0) && (
+              <Button variant="ghost" size="lg" onClick={skip}
+                title={current.required ? "JobForge reminds you each time you open the app" : undefined}>Skip for now</Button>
+            )}
             {step === "done" ? null : (
               <Button variant="primary" size="lg" onClick={next}>
-                {step === "welcome" ? "Let's set it up" : step === "gmail" && !done("gmail") ? "Skip for now" : "Continue"}
+                {step === "welcome" ? "Let's set it up" : "Continue"}
                 <ArrowRight className="size-4" />
               </Button>
             )}
@@ -273,50 +317,67 @@ function AiStep() {
   );
 }
 
-function ResumeStep({ onRead }: { onRead: () => void }) {
+function ResumeStep({ onRead, goAi }: { onRead: () => void; goAi: () => void }) {
   const { data: ov } = useOverview();
   const live = useLive();
-  const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [over, setOver] = useState(false);
   const task = live.tasks.resume ?? ov?.tasks.resume;
   const reading = !!task?.running;
   const seen = useRef(task?.finished ?? null);
   useEffect(() => {
     if (task && !task.running && task.finished && task.finished !== seen.current) {
       seen.current = task.finished;
-      if (!task.error) onRead();
+      if (task.error) setError(task.error);
+      else { setError(""); onRead(); }
     }
   }, [task, onRead]);
 
   const upload = async (f: File) => {
+    setError("");
+    if (!f.name.toLowerCase().endsWith(".pdf")) return setError("Choose a PDF. In Word or Google Docs: File, Download / Save as, PDF.");
+    if (f.size > 15 * 2 ** 20) return setError("That file is over 15 MB. A resume is usually under 1 MB: export it without images.");
+    setName(f.name);
     const form = new FormData();
     form.append("file", f);
     try {
       await api("/api/tasks/resume", { method: "POST", body: form });
     } catch (e) {
-      toast((e as Error).message, "bad");
+      setError((e as Error).message);
     }
   };
   const p = ov?.profile;
+  const r = !reading && !task?.error ? task?.result as { experience?: number; education?: number; skills?: string[] } | null : null;
+  const ai = ov?.ai.ok;
 
   return (
     <>
-      <Title t="Your resume, *read once.*" s="A PDF. JobForge pulls out your experience, education, skills and the job titles to look for. You check everything on the next steps." />
-      {!ov?.ai.ok && <div className="mb-4"><Notice tone="warn">Set up the AI provider first: it reads the resume.</Notice></div>}
-      <input ref={file} type="file" accept="application/pdf" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-      <button disabled={reading || !ov?.ai.ok} onClick={() => file.current?.click()}
-        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) upload(f); }}
-        className="flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line-2 bg-panel px-6 py-12 text-center transition hover:border-ink/40 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60">
+      <Title t="Your resume, *read once.*" s="A PDF. JobForge pulls out your contact details, experience, education, skills and the job titles to look for. You check it on the next steps." />
+      {ov && !ai && <div className="mb-4"><Notice tone="warn" action={<Button size="sm" onClick={goAi}>Set up AI</Button>}>The AI provider reads the resume: set it up first.</Notice></div>}
+      <input ref={file} type="file" accept="application/pdf,.pdf" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
+      <button disabled={reading || !ai} onClick={() => file.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && ai && !reading) upload(f); }}
+        className={cx("flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition disabled:cursor-not-allowed disabled:opacity-60",
+          over ? "border-brand bg-tint-violet" : "border-line-2 bg-panel hover:border-ink/40 hover:bg-white")}>
         {reading ? <Loader2 className="size-8 animate-spin text-brand" /> : <Upload className="size-8 text-dim" />}
-        <div className="mt-3 text-[15px] font-semibold">{reading ? "Reading your resume…" : p ? "Replace resume" : "Drop your resume here, or click to choose"}</div>
-        <div className="mt-1 text-[12.5px] text-faint">PDF only · about 20 seconds</div>
+        <div className="mt-3 text-[15px] font-semibold">
+          {reading ? `Reading ${name || "your resume"}…` : over ? "Drop it" : p ? "Upload a newer resume" : "Drop your resume here, or click to choose"}
+        </div>
+        <div className="mt-1 text-[12.5px] text-faint">{reading ? "About 20 seconds. Your details and answers are kept." : "PDF only, up to 15 MB"}</div>
       </button>
-      {task?.error && <div className="mt-4"><Notice tone="bad">{task.error}</Notice></div>}
+      {error && <div className="mt-4"><Notice tone="bad">{error}</Notice></div>}
       {p && !reading && (
         <div className="anim-rise mt-5 rounded-2xl border border-ok/25 bg-tint-green p-5">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-ok"><Check className="size-4" />Read</div>
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-ok"><Check className="size-4" />{r ? "Just read" : "Read"}</div>
           <div className="serif mt-2 text-[24px]">{p.name}</div>
           <div className="text-[13px] text-dim">{p.title} · {p.years ?? "?"} years</div>
+          {r && <div className="mt-2 text-[12.5px] text-dim">
+            {r.experience ?? 0} job{r.experience === 1 ? "" : "s"} · {r.education ?? 0} degree{r.education === 1 ? "" : "s"} · {r.skills?.length ?? 0}{(r.skills?.length ?? 0) >= 25 ? "+" : ""} skills
+          </div>}
           <div className="mt-3 flex flex-wrap gap-1.5">{p.targets.map((t) => <span key={t} className="rounded-md bg-white/70 px-2 py-0.5 text-[12px] font-medium">{t}</span>)}</div>
         </div>
       )}
@@ -397,45 +458,101 @@ function PlatformsStep() {
   );
 }
 
+const GOOGLE = {
+  twoStep: "https://myaccount.google.com/signinoptions/twosv",
+  appPasswords: "https://myaccount.google.com/apppasswords",
+};
+
 function GmailStep() {
   const { data: s, refetch } = useSettings();
-  const toast = useToast();
   const [address, setAddress] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [change, setChange] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const letters = pw.replace(/\s/g, "");
+
   const connect = async () => {
     setBusy(true);
+    setResult(null);
     try {
       const r = await post<{ inbox: number }>("/api/settings/email", { address, app_password: pw });
-      toast(`Gmail connected · ${r.inbox} emails in the inbox`, "ok");
+      setResult({ ok: true, text: `Connected. JobForge can read the inbox (${r.inbox.toLocaleString()} emails).` });
       setPw("");
+      setChange(false);
       refetch();
     } catch (e) {
-      toast((e as Error).message, "bad");
+      setResult({ ok: false, text: (e as Error).message });
     } finally {
       setBusy(false);
     }
   };
+  const test = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await post<{ inbox: number }>("/api/settings/email/check");
+      setResult({ ok: true, text: `Working: signed in and read the inbox (${r.inbox.toLocaleString()} emails).` });
+    } catch (e) {
+      setResult({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status = result && <div className="mt-4"><Notice tone={result.ok ? "ok" : "bad"}>{result.text}</Notice></div>;
   return (
     <>
-      <Title t="Let it read *verification codes.*" s="Workday and similar sites email a code when JobForge makes an account for you. With Gmail connected it reads the code itself. Optional: skip it if you won't use accounts." />
-      {s?.mailbox ? (
-        <Notice tone="ok"><Check className="mr-1.5 inline size-4" />Connected: {s.mailbox}</Notice>
+      <Title t="Let it read *verification codes.*" s="Workday and similar sites email a code when JobForge makes an account for you. With Gmail connected it reads the code itself. Skip it if you'd rather type codes yourself." />
+      {s?.mailbox && !change ? (
+        <div className="rounded-2xl border border-line bg-panel p-5">
+          <div className="flex items-center gap-2 text-[14px] font-semibold"><Check className="size-4 text-ok" />Connected: {s.mailbox}</div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="primary" loading={busy} icon={<Mail className="size-4" />} onClick={test}>Test connection</Button>
+            <Button onClick={() => { setChange(true); setResult(null); }}>Use a different account</Button>
+          </div>
+          {status}
+        </div>
       ) : (
         <div className="rounded-2xl border border-line bg-panel p-5">
-          <ol className="mb-4 list-decimal space-y-1 pl-5 text-[13px] text-dim">
-            <li>Turn on 2-Step Verification in your Google account (if it isn't already).</li>
-            <li>Open App passwords, make one called “JobForge”, copy the 16 letters.</li>
+          <ol className="mb-5 space-y-3 text-[13.5px] text-dim">
+            {[
+              <>Turn on <b className="text-ink">2-Step Verification</b> for your Google account. Google only offers app passwords with it on.
+                <Button size="sm" className="ml-2" icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(GOOGLE.twoStep)}>Open</Button></>,
+              <>Open <b className="text-ink">App passwords</b>, type the name <b className="text-ink">JobForge</b>, and press Create.
+                <Button size="sm" className="ml-2" icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(GOOGLE.appPasswords)}>Open</Button></>,
+              <>Google shows a 16-letter password in a yellow box. Copy it and paste it below (spaces are fine). It's shown only once.</>,
+            ].map((t, n) => (
+              <li key={n} className="flex gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-bg">{n + 1}</span>
+                <span className="pt-0.5 leading-relaxed">{t}</span>
+              </li>
+            ))}
           </ol>
-          <Button className="mb-4" icon={<ExternalLink className="size-4" />} onClick={() => openExternal("https://myaccount.google.com/apppasswords")}>
-            Open App passwords</Button>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Labeled label="Gmail address"><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="you@gmail.com" /></Labeled>
-            <Labeled label="App password"><Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="xxxx xxxx xxxx xxxx" /></Labeled>
+            <Labeled label="Gmail address"><Input type="email" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="you@gmail.com" /></Labeled>
+            <Labeled label="App password" hint={pw && letters.length !== 16 ? `${letters.length} of 16 letters` : undefined}>
+              <Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="abcd efgh ijkl mnop" autoComplete="off" />
+            </Labeled>
           </div>
-          <Button className="mt-4" variant="primary" loading={busy} disabled={!address.includes("@") || pw.replace(/\s/g, "").length < 16}
-            icon={<Mail className="size-4" />} onClick={connect}>Connect Gmail</Button>
-          <p className="mt-3 text-[12px] text-faint">Read-only, inbox only. The app password is stored encrypted on this computer.</p>
+          <div className="mt-4 flex gap-2">
+            <Button variant="primary" loading={busy} disabled={!address.includes("@") || letters.length !== 16}
+              icon={<Mail className="size-4" />} onClick={connect}>Connect & test</Button>
+            {change && <Button variant="ghost" onClick={() => { setChange(false); setResult(null); }}>Cancel</Button>}
+          </div>
+          {status}
+          <details className="mt-5 text-[12.5px] text-dim">
+            <summary className="cursor-pointer font-semibold text-ink">Trouble?</summary>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 leading-relaxed">
+              <li><b>“The setting you're looking for is not available”</b>: 2-Step Verification is off, or it's a work or school
+                account whose admin blocks app passwords. Use a personal Gmail.</li>
+              <li><b>“Wrong password”</b>: use the 16-letter app password, not your Gmail password. Changing your Google password
+                cancels app passwords, so make a new one.</li>
+              <li><b>“Couldn't reach Gmail”</b>: check the internet connection; some office networks block mail ports.</li>
+              <li>JobForge only reads the inbox, never sends or deletes. Remove access any time on the App passwords page.</li>
+            </ul>
+          </details>
+          <p className="mt-3 text-[12px] text-faint">The app password is stored encrypted on this computer.</p>
         </div>
       )}
     </>
