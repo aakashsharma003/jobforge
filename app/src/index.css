@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/fraunces/full-italic.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+/* JobForge "Forge" theme: serif display type on steel surfaces, ember for the agent at work. */
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Fraunces Variable", "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Forge: steel surfaces, graphite ink, ember for the agent at work, steel-teal as the cool counterpart. */
+  --color-bg: #f2f3f6;
+  --color-side: #e8eaef;
+  --color-panel: #fcfcfd;
+  --color-panel-2: #eceef2;
+  --color-well: #f5f6f9;
+  --color-line: #dde1e8;
+  --color-line-2: #c8ced8;
+  --color-ink: #13161d;
+  --color-dim: #444b58;
+  --color-faint: #838a98;
+  --color-accent: #e2531d;   /* ember: labels and the odd highlight */
+  --color-brand: #e2531d;    /* the agent at work (the same ember glows on the Chrome tab) */
+  --color-brand-2: #0f7a83;  /* steel-teal */
+  --color-ok: #13805b;
+  --color-warn: #b06f0c;
+  --color-bad: #c43a33;
+
+  --color-tint-blue: #e1e9f7;
+  --color-tint-yellow: #fcf0d1;
+  --color-tint-green: #dcf2e6;
+  --color-tint-peach: #dcf0f1;   /* teal tile */
+  --color-tint-violet: #ffe8dc;  /* ember tile */
+  --color-tint-rose: #fbe1de;
+  --color-term: #11141a;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0; background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased; font-size: 14px; user-select: none; overflow: hidden;
+    font-feature-settings: "cv11", "ss01";
+  }
+  input, textarea, select, [data-selectable] { user-select: text; }
+  ::selection { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #c9ced8; border-radius: 10px; border: 2px solid var(--color-bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  input[type="checkbox"] { accent-color: var(--color-ink); }
+}
+
+@utility serif { font-family: var(--font-serif); font-optical-sizing: auto; letter-spacing: -0.01em; }
+@utility eyebrow {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--color-accent);
+}
+@utility num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+@utility card-shadow { box-shadow: 0 1px 0 rgba(19, 22, 29, .03), 0 12px 32px -22px rgba(19, 22, 29, .3); }
+@utility hero-wash {
+  background:
+    radial-gradient(90% 140% at 0% 0%, #ffd8c2 0%, transparent 60%),
+    radial-gradient(90% 140% at 100% 10%, #d3e2f8 0%, transparent 60%),
+    radial-gradient(60% 90% at 70% 120%, #d6f0ee 0%, transparent 70%),
+    linear-gradient(100deg, #ffe7da, #f3ecef 48%, #e1eaf7);
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pulse-dot { 0% { box-shadow: 0 0 0 0 currentColor; } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+/* Fades in without leaving a transform behind (a transform would trap position: fixed children). */
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.anim-rise { animation: rise .22s ease-out; }
+.anim-fade { animation: fade .25s ease-out; }
+.pulse-dot { animation: pulse-dot 1.6s infinite; }
+@media (prefers-reduced-motion: reduce) { .anim-rise, .anim-fade, .pulse-dot { animation: none; } }
