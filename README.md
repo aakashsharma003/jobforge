@@ -138,6 +138,27 @@ checks the captcha really passed before going on. With the live view off, a puzz
 Your other tabs are never touched. Switch it off with `live_view: false` in `~/.jobforge/config.yaml`; set
 `live_dwell_ms` (default 250) for a longer or shorter highlight before each action.
 
+## Platform switches
+
+Settings (and Connections) have an on/off switch per platform. Switching one off means JobForge never applies to
+its jobs: jobs whose application form is there, **and** jobs found there that link to a company's own site (an
+Indeed listing that leads to a Workday page counts as Indeed). If a job's page moves to a switched-off platform
+while applying, JobForge stops that job and marks it skipped. Switched-off jobs still show in your list, marked
+"off". This holds for the best-fit list and for jobs you pick by hand.
+
+## Failure log (beta)
+
+Every application that doesn't go through is written down on your computer, in `~/.jobforge/logs/`:
+
+- `failures.log`: one readable block per failure: the job, platform (and where it was found), what happened, why,
+  the data that was missing, what would fix it, and the last steps JobForge took.
+- `failures.jsonl`: the same entries for the app's **Failure log** page, which groups them into missing data,
+  capability gaps (logins, captchas, long forms, finding the form), site problems, setup (AI provider) and bugs,
+  biggest first.
+
+**Rebuild from history** fills the log from attempts made before it existed. Files roll over at 5 MB. Switch it
+off in Settings > Browser > Failure log. Nothing in it leaves your computer.
+
 ## Naukri
 
 `jobforge login naukri` once (password or OTP, by hand, in JobForge's Chrome). After that, Naukri jobs apply with
