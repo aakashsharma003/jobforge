@@ -1,65 +1,130 @@
 # JobForge
 
 Find jobs that fit your resume, rank them, and apply on company career sites with an AI browser agent that never
-sends anything without your yes (unless you turn on `auto`).
+sends anything without your yes (unless you turn on `auto`). A desktop app for Windows, macOS and Linux; everything
+runs and stays on your computer.
+
+**What's in the app**
+
+- **Setup guide:** AI key, resume, contact details and preferences, all in the app. Nothing to edit by hand.
+- **Jobs ranked by fit:** search Naukri, LinkedIn and Indeed; each job scored 0-100 against your resume.
+- **Live apply:** JobForge fills each form in its own Chrome window. You watch it step by step, can pause and take
+  over, and choose Dry run, Review (send on your yes) or Auto.
+- **Never guesses about you:** salary, notice period, date of birth and the like are asked once, then reused. The
+  app reminds you of open questions each time it opens.
+- **Platform switches:** turn off any site (Indeed, LinkedIn, Workday…). JobForge never applies to jobs found there
+  either.
+- **Failure log (beta):** every application that didn't go through, with the reason, the missing data and what would
+  fix it.
+- **Gmail (optional):** reads verification codes when a site sends one.
 
 ## Install the desktop app
 
-Download the installer for your computer from the
-[latest release](https://github.com/aakashsharma003/jobforge/releases/latest). Python, Node and the rest are packed
-inside: nothing else to install. Google Chrome is recommended (JobForge applies in its own Chrome window); without
-it, the app offers to download a browser of its own.
+**[Download JobForge 0.2.0](https://github.com/aakashsharma003/jobforge/releases/tag/v0.2.0)**
+(or the [latest release](https://github.com/aakashsharma003/jobforge/releases/latest)). Python, Node and the rest
+are packed inside: nothing else to install. Google Chrome is recommended (JobForge applies in its own Chrome
+window); without it, the app offers to download a browser of its own.
 
-### Windows 10 / 11
+| Your computer | Download | Size |
+|---|---|---|
+| Windows 10 / 11 | [JobForge_0.2.0_x64-setup.exe](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_x64-setup.exe) (or the [.msi](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_x64_en-US.msi)) | 96 MB |
+| Mac with Apple chip (M1, M2, M3, M4) | [JobForge_0.2.0_aarch64.dmg](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_aarch64.dmg) | 97 MB |
+| Mac with Intel chip | [JobForge_0.2.0_x64.dmg](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_x64.dmg) | 99 MB |
+| Ubuntu, Debian, Mint, Pop!_OS | [JobForge_0.2.0_amd64.deb](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_amd64.deb) | 139 MB |
+| Fedora, RHEL, openSUSE | [JobForge-0.2.0-1.x86_64.rpm](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge-0.2.0-1.x86_64.rpm) | 139 MB |
+| Any Linux | [JobForge_0.2.0_amd64.AppImage](https://github.com/aakashsharma003/jobforge/releases/download/v0.2.0/JobForge_0.2.0_amd64.AppImage) | 214 MB |
 
-1. Download `JobForge_<version>_x64-setup.exe`.
-2. Open it. Windows SmartScreen may say "Windows protected your PC" because the app isn't signed yet: click
-   **More info**, then **Run anyway**.
-3. JobForge installs for your user only (no admin needed) and adds itself to the Start menu.
+Not sure which Mac you have? Apple menu > **About This Mac**: "Chip: Apple M…" is Apple, "Processor: Intel…" is
+Intel. (The `.app.tar.gz` files on the release page are for future auto-updates; you don't need them.)
 
-### macOS 11 or later
+> These builds aren't code-signed yet, so Windows and macOS warn the first time you open them. The steps below say
+> how to open them anyway. Signed builds are on the roadmap.
 
-1. Download `JobForge_<version>_aarch64.dmg` for Apple silicon (M1 and later) or `JobForge_<version>_x64.dmg` for
-   Intel Macs (Apple menu > About This Mac says which).
-2. Open the `.dmg` and drag **JobForge** into **Applications**.
-3. The first time, macOS may say the app "can't be opened" or "is damaged" because it isn't notarized yet. Open
-   **System Settings > Privacy & Security** and click **Open Anyway**, or run this once in Terminal:
+### Windows
+
+1. Download and open `JobForge_0.2.0_x64-setup.exe`.
+2. If SmartScreen says "Windows protected your PC": click **More info**, then **Run anyway**.
+3. JobForge installs for your user only (no admin needed) and adds itself to the Start menu. Open it from there.
+
+### macOS
+
+1. Download the `.dmg` for your Mac, open it, and drag **JobForge** into **Applications**.
+2. Open JobForge from Applications. The first time, macOS says it "can't be opened" (or "is damaged"): open
+   **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. Or run this once in Terminal:
    ```bash
    xattr -dr com.apple.quarantine /Applications/JobForge.app
    ```
 
 ### Linux
 
-Pick one:
-
 ```bash
-sudo apt install ./JobForge_<version>_amd64.deb          # Ubuntu, Debian, Mint, Pop!_OS
-sudo dnf install ./JobForge-<version>-1.x86_64.rpm      # Fedora, RHEL
-chmod +x JobForge_<version>_amd64.AppImage && ./JobForge_<version>_amd64.AppImage   # any distribution
+# Ubuntu, Debian, Mint, Pop!_OS
+sudo apt install ./JobForge_0.2.0_amd64.deb
+
+# Fedora, RHEL, openSUSE
+sudo dnf install ./JobForge-0.2.0-1.x86_64.rpm
+
+# Any distribution, no install: make it runnable, then run it
+chmod +x JobForge_0.2.0_amd64.AppImage
+./JobForge_0.2.0_amd64.AppImage
 ```
 
-Then start **JobForge** from your app menu.
+Start **JobForge** from your app menu (or run the AppImage). If the AppImage doesn't start on Ubuntu 22.04 or later,
+install FUSE once: `sudo apt install libfuse2` (on 24.04: `sudo apt install libfuse2t64`).
 
 ### First launch
 
-A setup guide asks for everything in the app; there are no files to edit:
+A setup guide asks for what JobForge needs, in the app. Steps marked *required* are the minimum; every step has
+**Skip for now**, and anything you skip is asked again when you next open the app.
 
-1. **AI provider:** paste an API key and press **Save & test**. Gemini's key is free
+1. **AI provider** *(required)*: pick one, paste its API key, press **Save & test**. Gemini's key is free
    ([get one](https://aistudio.google.com/apikey)); Groq, OpenAI, Claude, OpenRouter, DeepSeek or a local Ollama
    work too.
-2. **Resume:** drop your PDF. JobForge reads your experience, education, skills and the roles to look for.
-3. **Your details:** check contact details, address, experience and education.
-4. **Only you know:** salary, notice period, relocation, date of birth. These are never guessed.
-5. **Jobs you want:** titles, location, minimum fit score, a daily limit, and companies to skip.
-6. **Platforms:** switch off any site you don't want it applying on.
-7. **Gmail (optional):** an app password, so JobForge can read verification codes itself.
-8. **Browser:** checks that Chrome is there.
+2. **Resume** *(required)*: drop your PDF (one made from Word or Google Docs, not a scan). JobForge reads your contact
+   details, experience, education, skills and the job titles to look for.
+3. **Contact details** *(required)*: check first and last name, email and phone. Links and address are optional.
+4. **Experience:** check jobs, degrees and skills as read from the resume.
+5. **Only you know:** current and expected salary, notice period, relocation, work permit, date of birth. JobForge
+   never guesses these.
+6. **Jobs you want:** titles, location, minimum fit score, a daily limit, and companies to skip.
+7. **Platforms:** switch off any site you don't want it applying on.
+8. **Gmail:** an [app password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification on), so
+   JobForge can read verification codes. **Connect & test** checks it right away.
+9. **Browser:** checks that Chrome is there.
 
 Then **Find my first jobs**, rank them, and start with a **Dry run** on the Apply page: it fills real forms and
-sends nothing. To change any of it later, use Profile & answers or Settings (Settings has **Run setup again**).
+sends nothing. Change anything later under **Profile & answers** (Edit my details) or **Settings** (which also has
+**Run setup again**).
 
-Your data stays on your computer, in `~/.jobforge` (`C:\Users\<you>\.jobforge` on Windows). Uninstalling
-the app keeps it; delete that folder to remove it too.
+### Where your data lives
+
+Everything (settings, jobs, answers, screenshots, the failure log) is in one folder on your computer:
+
+| | Folder |
+|---|---|
+| Windows | `C:\Users\<you>\.jobforge` |
+| macOS | `/Users/<you>/.jobforge` |
+| Linux | `/home/<you>/.jobforge` |
+
+API keys and the Gmail app password are stored there too (the app password encrypted). Nothing is uploaded except
+what a job site or your AI provider needs to do its part.
+
+### Uninstall
+
+- **Windows:** Settings > Apps > Installed apps > JobForge > Uninstall.
+- **macOS:** drag JobForge from Applications to the Trash.
+- **Linux:** `sudo apt remove job-forge` or `sudo dnf remove job-forge`, or just delete the AppImage.
+
+Uninstalling keeps your data folder; delete `.jobforge` too to remove everything.
+
+### Troubleshooting
+
+- **"Couldn't start the JobForge backend":** press **Try again**. If it repeats, an antivirus may have blocked the
+  bundled backend (`jobforge-backend`): allow it, or reinstall.
+- **Resume "has almost no text":** it's a scanned image. Export the resume as PDF from Word or Google Docs.
+- **Gmail says the password is wrong:** use the 16-letter app password, not your Gmail password. Changing your
+  Google password cancels app passwords, so make a new one.
+- **A job didn't go through:** the **Failure log** page says why and what would fix it.
 
 ## Build it yourself
 
@@ -76,11 +141,17 @@ npm run package            # installers for this OS, in app/src-tauri/target/rel
 ```
 
 Each OS builds its own installers. To build all of them, push a version tag: GitHub Actions builds Windows,
-macOS and Linux and publishes the release (`.github/workflows/release.yml`):
+macOS (Apple silicon and Intel) and Linux, checks each packed backend can open a browser, and publishes the release
+(`.github/workflows/release.yml`).
 
-```bash
-git tag v0.2.0 && git push origin v0.2.0
-```
+1. Set the new version in `pyproject.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`.
+2. Commit, then tag and push:
+   ```bash
+   git tag v0.3.0 && git push origin v0.3.0
+   ```
+
+The workflow needs write access to publish: **Settings > Actions > General > Workflow permissions > Read and
+write permissions** (once per repository).
 
 ## Command line
 
