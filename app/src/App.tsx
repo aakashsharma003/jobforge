@@ -3,6 +3,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentBar } from "./components/Activity";
+import { Reminder } from "./components/Reminder";
 import { ReviewDialog } from "./components/ReviewDialog";
 import { cx } from "./components/ui";
 import { useOnboarding, useOverview } from "./lib/hooks";
@@ -72,7 +73,11 @@ export default function App() {
   };
 
   if (onboarding.data && !onboarding.data.done)
-    return <Onboarding onDone={() => { onboarding.refetch(); setPage("dashboard"); }} />;
+    return <Onboarding onDone={() => {
+      sessionStorage.setItem("jobforge.reminded", "1"); // just went through setup: no reminder on top of it
+      onboarding.refetch();
+      setPage("dashboard");
+    }} />;
 
   return (
     <div className="flex h-full">
@@ -116,6 +121,7 @@ export default function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
       {run?.running && page !== "apply" && <AgentBar run={run} onOpen={() => setPage("apply")} />}
+      <Reminder go={setPage} />
       <main className="min-w-0 flex-1 overflow-auto">
         <div key={page} className="anim-fade mx-auto max-w-[1280px] px-10 py-9">
           {page === "dashboard" && <DashboardPage go={go} />}
