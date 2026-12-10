@@ -19,7 +19,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, name: Linux }
           - { os: windows-latest, name: Windows }
-          - { os: macos-14, name: macOS (Apple silicon) }
+          - { os: macos-15, name: macOS (Apple silicon) }
           - { os: macos-15-intel, name: macOS (Intel) }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
