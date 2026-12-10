@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -215,3 +217,40 @@ def test_search_preferences_are_saved(fresh):
     r = fresh.put("/api/settings", headers=H, json={"search_titles": ["Java Developer", " "], "search_location": "Pune"})
     assert r.json()["settings"]["search_titles"] == ["Java Developer"]
     assert fresh.get("/api/onboarding", headers=H).json()["steps"]["preferences"] is True
+
+
+def test_resume_upload_explains_problems(fresh, monkeypatch):
+    def up(name, data):
+        return fresh.post("/api/tasks/resume", headers=H, files={"file": (name, data, "application/pdf")})
+
+    assert "PDF" in up("cv.docx", b"PK..").json()["detail"]
+    assert "AI provider" in up("cv.pdf", b"%PDF-1.4").json()["detail"]  # nothing to read it with yet: said first
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    assert "isn't a real PDF" in up("cv.pdf", b"hello").json()["detail"]
+    assert up("scan.pdf", b"%PDF-1.4\n%%EOF").json()["running"] is True
+    for _ in range(50):
+        task = fresh.get("/api/tasks", headers=H).json()["resume"]
+        if not task["running"]:
+            break
+        time.sleep(0.1)
+    assert "scanned image" in task["error"] or "Couldn't open this PDF" in task["error"]
+    assert not (fresh.home / "resume" / "scan.pdf").exists()  # a bad upload never replaces your resume
+
+
+def test_gmail_problems_are_explained(fresh):
+    r = fresh.post("/api/settings/email", headers=H, json={"address": "me@gmail.com", "app_password": "my normal pw"})
+    assert r.status_code == 400 and "16 letters" in r.json()["detail"]
+    assert "email address" in fresh.post("/api/settings/email", headers=H,
+                                         json={"address": "nope", "app_password": "a" * 16}).json()["detail"]
+    import imaplib
+
+    from jobforge.server import mail_problem
+    assert "wrong" in mail_problem(imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials (Failure)"))
+    assert "internet" in mail_problem(OSError("timed out"))
+    assert "app password" in mail_problem(imaplib.IMAP4.error("Application-specific password required"))
+
+
+def test_onboarding_lists_missing_details(fresh):
+    o = fresh.get("/api/onboarding", headers=H).json()
+    assert o["missing_details"] == ["Phone"] and o["steps"]["details"] is False
+    assert o["pending"] == 0

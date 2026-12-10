@@ -55,6 +55,22 @@ EDITABLE = {"provider": str, "model": str, "fast_model": str, "base_url": str, "
             "skip_companies": list, "skip_platforms": list, "headless": bool, "live_view": bool, "live_dwell_ms": int,
             "search_titles": list, "search_location": str}
 ONBOARDED = "onboarded"
+REQUIRED_DETAILS = (("first_name", "First name"), ("last_name", "Last name"), ("email", "Email"), ("phone", "Phone"))
+
+
+def mail_problem(error: Exception) -> str:
+    """What went wrong signing in to Gmail, in words a person can act on."""
+    text = str(error)
+    if isinstance(error, OSError) and not isinstance(error, imaplib.IMAP4.error):
+        return "Couldn't reach Gmail. Check your internet connection (or a firewall blocking port 993) and try again."
+    if "Application-specific password required" in text:
+        return "Gmail wants an app password here, not your normal password. Make one at myaccount.google.com/apppasswords."
+    if "AUTHENTICATIONFAILED" in text or "Invalid credentials" in text:
+        return ("Gmail said the address or app password is wrong. Copy the 16 letters again, or make a new app "
+                "password. (Changing your Google password cancels old app passwords.)")
+    if "IMAP" in text and ("disabled" in text or "not enabled" in text):
+        return "IMAP is off for this account. Turn it on in Gmail: Settings, See all settings, Forwarding and POP/IMAP."
+    return f"Gmail refused the sign-in: {text[:200]}"
 
 
 # ---- live events ------------------------------------------------------------------------------------------------
@@ -378,22 +394,48 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
     async def resume(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: B008
         name = Path(file.filename or "resume.pdf").name
         if not name.lower().endswith(".pdf"):
-            raise HTTPException(400, "the resume must be a PDF")
+            raise HTTPException(400, "The resume must be a PDF. Export it as PDF from Word or Google Docs first.")
+        llm = be.llm()  # no AI set up: say so before anything is written
+        data = await file.read()
+        if not data.startswith(b"%PDF"):
+            raise HTTPException(400, "That file isn't a real PDF (it may be renamed). Export the resume as PDF again.")
+        if len(data) > 15 * 2**20:
+            raise HTTPException(400, "That PDF is over 15 MB. A resume is usually under 1 MB: export it without images.")
         folder = be.cfg.home / "resume"
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / name
-        with target.open("wb") as out:
-            shutil.copyfileobj(file.file, out)
-        llm = be.llm()
+        tmp = folder / f".{name}.uploading"
+        tmp.write_bytes(data)
+        old_info = me.path_for(be.cfg.resume) if be.cfg.resume else None
 
         def work() -> dict[str, Any]:
-            from jobforge.profile import import_resume
+            from jobforge.profile import import_resume, resume_text
 
-            profile = import_resume(be._db(), llm, target)
+            try:
+                resume_text(tmp)
+            except ValueError as error:
+                tmp.unlink(missing_ok=True)
+                raise ValueError("This PDF has almost no text, so it's probably a scanned image. "
+                                 "Upload a PDF made from Word or Google Docs instead.") from error
+            except Exception as error:
+                tmp.unlink(missing_ok=True)
+                raise ValueError(f"Couldn't open this PDF ({str(error)[:120]}). Is it password-protected?") from error
+            tmp.replace(target)
+            db = be._db()
+            profile = import_resume(db, llm, target)
             be.cfg.resume = str(target.resolve())
             be.cfg.save()
+            # Your details and answers stay with you, not with one resume file: bring them along, then apply them.
+            new_info = me.path_for(be.cfg.resume)
+            if old_info and new_info and old_info.is_file() and not new_info.exists() and old_info != new_info:
+                shutil.copy2(old_info, new_info)
+            with contextlib.suppress(me.InfoError):
+                me.sync(db, be.cfg.resume)
+            stored = db.profile()
+            profile = stored[0] if stored else profile
             return {"name": f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip(),
-                    "skills": profile.get("skills", [])[:25], "targets": profile.get("target_titles", [])}
+                    "skills": profile.get("skills", [])[:25], "targets": profile.get("target_titles", []),
+                    "experience": len(profile.get("experience") or []), "education": len(profile.get("education") or [])}
 
         return be.tasks.start("resume", f"Reading {name}", work)
 
@@ -646,11 +688,18 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
     async def put_mail(body: MailBody) -> dict[str, Any]:
         from jobforge.mail import Mailbox
 
-        box = Mailbox(body.address.strip(), body.app_password)
+        address = body.address.strip()
+        if "@" not in address or "." not in address.rsplit("@", 1)[-1]:
+            raise HTTPException(400, "That doesn't look like an email address.")
+        password = "".join(body.app_password.split())  # Google shows it as 4 groups of 4: spaces don't belong in it
+        if len(password) != 16 or not password.isalpha():
+            raise HTTPException(400, "An app password is 16 letters (Google shows it as 4 groups of 4). "
+                                     "Your normal Gmail password won't work here.")
+        box = Mailbox(address, password)
         try:
             count = await asyncio.to_thread(box.check)
         except (imaplib.IMAP4.error, OSError) as error:
-            raise HTTPException(400, f"Gmail refused the sign-in ({error}). Check the app password.") from error
+            raise HTTPException(400, mail_problem(error)) from error
         box.save(be.db, be.cfg.home)
         return {"ok": True, "inbox": count}
 
@@ -675,9 +724,12 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
         if path and path.is_file():
             with contextlib.suppress(me.InfoError):
                 personal = me.load(path).get("personal") or {}
+        profile = stored[0] if stored else {}
+        missing = [label for key, label in REQUIRED_DETAILS
+                   if not str(personal.get(key) or profile.get(key) or "").strip()]
         steps = {
             "ai": ai, "resume": bool(stored),
-            "details": all(str(personal.get(k) or "").strip() for k in ("first_name", "email", "phone")),
+            "details": bool(stored) and not missing,
             "answers": all(be.db.recall(q) for q in ASK_UPFRONT),
             "preferences": bool(be.cfg.search_titles or be.cfg.search_location),
             "gmail": Mailbox.from_store(be.db, be.cfg.home) is not None,
@@ -686,7 +738,8 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
         flag = be.db.setting(ONBOARDED)
         # A setup made before the app (resume, my_info.yaml and an AI key already there) counts as done.
         done = flag == "1" or (flag is None and steps["ai"] and steps["resume"] and steps["details"])
-        return {"done": done, "steps": steps, "home": str(be.cfg.home)}
+        return {"done": done, "steps": steps, "home": str(be.cfg.home), "missing_details": missing if stored else [],
+                "pending": len(be.db.pending()), "jobs_waiting": be.db.counts().get(dbm.NEEDS_INPUT, 0)}
 
     @app.post("/api/onboarding", dependencies=guard)
     async def set_onboarded(body: dict[str, Any]) -> dict[str, Any]:
@@ -805,9 +858,9 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
         if box is None:
             raise HTTPException(409, "Gmail isn't connected")
         try:
-            return {"ok": True, "inbox": await asyncio.to_thread(box.check)}
+            return {"ok": True, "inbox": await asyncio.to_thread(box.check), "address": box.address}
         except (imaplib.IMAP4.error, OSError) as error:
-            raise HTTPException(400, f"Gmail refused the sign-in ({error})") from error
+            raise HTTPException(400, mail_problem(error)) from error
 
     @app.delete("/api/settings/email", dependencies=guard)
     async def forget_mail() -> dict[str, Any]:
