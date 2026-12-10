@@ -444,7 +444,7 @@ function PlatformsStep() {
   };
   return (
     <>
-      <Title t="Where should it *apply?*" s="Switch off any platform you don't want JobForge applying on. Jobs from it still show up in your list." />
+      <Title t="Where should it *apply?*" s="Switch off a platform and JobForge never applies to its jobs, including ones found there that link to a company's site. They still show up in your list." />
       <div className="grid gap-x-8 sm:grid-cols-2">
         {(s?.popular_platforms ?? []).map((name) => (
           <div key={name} className="flex items-center justify-between border-b border-line py-3.5">

@@ -157,16 +157,19 @@ export function JobsPage({ go }: { go: Go }) {
   );
 }
 
-function PlatformTag({ job }: { job: Pick<Job, "platform" | "source"> }) {
-  const { data: ov } = useOverview();
-  if (ov?.skip_platforms.includes(job.platform))
-    return <span className="inline-flex items-center gap-1.5 text-[12.5px] text-faint" title="You switched this platform off">
-      <span className="line-through">{job.platform}</span><Badge>off</Badge></span>;
+function PlatformTag({ job }: { job: Pick<Job, "platform" | "found_on" | "off"> }) {
+  const via = job.found_on && job.found_on !== job.platform ? job.found_on : null;
+  if (job.off)
+    return <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-[12.5px] text-faint"
+      title={`${job.platform}${via ? `, found on ${via}` : ""}. You switched ${job.off} off: JobForge won't apply to it.`}>
+      <span className="truncate line-through">{job.platform}</span>
+      <Badge className="shrink-0 whitespace-nowrap">{job.off} off</Badge></span>;
   const parked = job.platform === "LinkedIn" || job.platform === "Indeed";
   return (
     <span className="inline-flex items-center gap-1.5 text-[12.5px] text-dim" title={parked ? "Easy Apply is parked: JobForge follows the link to the company's site" : ""}>
       {job.platform}
       {parked && <span className="text-faint">→ site</span>}
+      {via && <span className="text-faint">via {via}</span>}
     </span>
   );
 }
@@ -175,8 +178,7 @@ function JobDrawer({ id, onClose, go }: { id: string | null; onClose: () => void
   const { data: job, isLoading } = useJob(id);
   const setStatus = useAction((status: string) => patch(`/api/jobs/${id}`, { status }), "Updated");
   const done = job && ["submitted", "unconfirmed"].includes(job.status);
-  const { data: ov } = useOverview();
-  const offPlatform = !!job && !!ov?.skip_platforms.includes(job.platform);
+  const offPlatform = !!job?.off;
 
   return (
     <Drawer open={!!id} onClose={onClose}
@@ -195,7 +197,7 @@ function JobDrawer({ id, onClose, go }: { id: string | null; onClose: () => void
           <Button icon={<Undo2 className="size-4" />} onClick={() => setStatus.mutate("ranked")}>Put back</Button>
         ) : !done && <Button icon={<Ban className="size-4" />} onClick={() => setStatus.mutate("skipped")}>Skip</Button>}
         {!done && (offPlatform
-          ? <Button disabled title={`${job.platform} is switched off in Settings`}>{job.platform} is off</Button>
+          ? <Button disabled title={`${job.off} is switched off in Settings`}>{job.off} is off</Button>
           : <Button variant="primary" icon={<Rocket className="size-4" />} onClick={() => go("apply", { jobIds: [job.id] })}>Apply</Button>)}
       </>}>
       {isLoading || !job ? <div className="grid h-40 place-items-center"><Spinner /></div> : (

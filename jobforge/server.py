@@ -43,7 +43,7 @@ from jobforge import config as config_mod
 from jobforge import db as dbm
 from jobforge import me
 from jobforge.config import PROVIDERS, ConfigError
-from jobforge.sites import PLATFORM_INFO, POPULAR, platform_of
+from jobforge.sites import PLATFORM_INFO, POPULAR, allowed, blocked_by, found_on, platform_of
 from jobforge.system import chrome_path
 
 VERSION = "0.2.0"
@@ -53,7 +53,7 @@ STATUSES = ("new", "ranked", "skipped", "duplicate", "queued", "ready", "needs_i
             "unconfirmed", "failed")
 EDITABLE = {"provider": str, "model": str, "fast_model": str, "base_url": str, "daily_cap": int, "min_score": int,
             "skip_companies": list, "skip_platforms": list, "headless": bool, "live_view": bool, "live_dwell_ms": int,
-            "search_titles": list, "search_location": str}
+            "search_titles": list, "search_location": str, "failure_log": bool}
 ONBOARDED = "onboarded"
 REQUIRED_DETAILS = (("first_name", "First name"), ("last_name", "Last name"), ("email", "Email"), ("phone", "Phone"))
 
@@ -278,8 +278,9 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
             ai = {"provider": "", "model": "", "ok": False, "error": str(error)}
         from jobforge.mail import Mailbox
 
-        ready_now = sum(1 for url, score in db.conn.execute("SELECT url, score FROM jobs WHERE status IN ('ranked','ready')")
-                        if (score or 0) >= be.cfg.min_score and platform_of(url) not in be.cfg.skip_platforms)
+        rows = db.conn.execute("SELECT url, source, score FROM jobs WHERE status IN ('ranked','ready')").fetchall()
+        ready_now = sum(1 for url, source, score in rows
+                        if (score or 0) >= be.cfg.min_score and allowed(url, be.cfg.skip_platforms, source))
         return {
             "ready_now": ready_now, "skip_platforms": be.cfg.skip_platforms,
             "profile": None if not prof else {
@@ -322,7 +323,7 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
             f"LIMIT 1) last_outcome FROM jobs j{clause} ORDER BY {order} LIMIT ? OFFSET ?",
             [*args, limit, offset]).fetchall()
         sources = [r[0] for r in be.db.conn.execute("SELECT DISTINCT source FROM jobs WHERE source != ''")]
-        return {"items": [dict(r) | {"platform": platform_of(r["url"])} for r in rows], "total": total,
+        return {"items": [dict(r) | job_platform(r) for r in rows], "total": total,
                 "sources": sources}
 
     @app.get("/api/jobs/{jid}", dependencies=guard)
@@ -334,7 +335,7 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
             "SELECT * FROM applications WHERE job_id=? ORDER BY id DESC", (jid,))]
         for a in apps:
             a["screenshot"] = proof_url(a.get("proof"), "filled.png")
-        return dict(job) | {"platform": platform_of(job["url"]), "applications": apps}
+        return dict(job) | job_platform(job) | {"applications": apps}
 
     @app.post("/api/jobs", dependencies=guard)
     async def add_job(body: AddJob) -> dict[str, Any]:
@@ -810,6 +811,47 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
 
         return be.tasks.start("browser", "Downloading a browser for JobForge (about 150 MB)", lambda: {"result": install_chromium()})
 
+    def job_platform(row: Any) -> dict[str, Any]:
+        """Where a job's application lives, where it was found, and the switched-off platform ruling it out."""
+        return {"platform": platform_of(row["url"]), "found_on": found_on(row["source"]),
+                "off": blocked_by(row["url"], row["source"], be.cfg.skip_platforms)}
+
+    # ---- failure log (beta): why applications didn't go through ----------------------------------------------------
+    @app.get("/api/failures", dependencies=guard)
+    async def get_failures(limit: int = 300) -> dict[str, Any]:
+        from jobforge import failures
+
+        entries = await asyncio.to_thread(failures.read, be.cfg.home, max(1, min(limit, 2000)))
+        failed_before = be.db.conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE outcome NOT IN ('submitted','ready','skipped')").fetchone()[0]
+        logs = be.cfg.home / "logs"
+        return {"enabled": be.cfg.failure_log, "entries": entries, "summary": failures.summary(entries),
+                "log_path": str(logs / failures.LOG_NAME), "folder": str(logs), "history_failures": failed_before}
+
+    @app.get("/api/failures/text", dependencies=guard)
+    async def failures_text() -> dict[str, str]:
+        from jobforge import failures
+
+        path = be.cfg.home / "logs" / failures.LOG_NAME
+        text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        return {"text": text[-400_000:]}  # the newest part when it's big
+
+    @app.post("/api/failures/rebuild", dependencies=guard)
+    async def rebuild_failures() -> dict[str, Any]:
+        from jobforge import failures
+
+        count = await asyncio.to_thread(failures.rebuild, be.cfg.home, be._db())
+        be.hub.publish("data_changed", {"what": "failures"})
+        return {"ok": True, "count": count}
+
+    @app.delete("/api/failures", dependencies=guard)
+    async def clear_failures() -> dict[str, Any]:
+        from jobforge import failures
+
+        failures.clear(be.cfg.home)
+        be.hub.publish("data_changed", {"what": "failures"})
+        return {"ok": True}
+
     # ---- connections: what JobForge is linked to, and how far it goes on each platform ---------------------------
     @app.get("/api/connections", dependencies=guard)
     async def connections() -> dict[str, Any]:
@@ -826,16 +868,20 @@ def create_app(token: str, home: Path | None = None) -> FastAPI:
             with contextlib.suppress(Exception):
                 naukri_in = bool(await naukri.logged_in(be.browser.ctx))
         stats: dict[str, dict[str, int]] = {}
-        for url, status in be.db.conn.execute("SELECT url, status FROM jobs"):
+        for url, source, status in be.db.conn.execute("SELECT url, source, status FROM jobs"):
             row = stats.setdefault(platform_of(url), {"jobs": 0})
             row["jobs"] += 1
             row[status] = row.get(status, 0) + 1
+            if board := found_on(source):
+                found = stats.setdefault(board, {"jobs": 0})
+                found["found"] = found.get("found", 0) + 1
         accounts = [dict(r) for r in be.db.accounts()]
         platforms = []
         for name, (level, how) in PLATFORM_INFO.items():
             st = stats.get(name, {"jobs": 0})
             platforms.append({
-                "name": name, "level": level, "how": how, "jobs": st["jobs"], "enabled": name not in be.cfg.skip_platforms,
+                "name": name, "level": level, "how": how, "jobs": st["jobs"], "found": st.get("found", 0),
+                "enabled": name not in be.cfg.skip_platforms,
                 "applied": st.get("submitted", 0) + st.get("unconfirmed", 0), "ready": st.get("ranked", 0) + st.get("ready", 0),
                 "needs_input": st.get("needs_input", 0), "blocked": st.get("blocked", 0) + st.get("failed", 0),
                 "accounts": sum(1 for a in accounts if platform_of("https://" + a["host"]) == name)})

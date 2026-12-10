@@ -123,6 +123,8 @@ function BrowserCard({ data }: { data: Settings }) {
           hint="Glowing border, status bar and the Pause button. The page is locked while JobForge works." />
         <Toggle checked={s.headless} onChange={(v) => save.mutate({ headless: v })} label="Hidden browser"
           hint="No window. Captchas and logins then can't be handed to you." />
+        <Toggle checked={s.failure_log} onChange={(v) => save.mutate({ failure_log: v })} label="Failure log (beta)"
+          hint={`Writes every application that doesn't go through, with the reason, missing data and the last steps, to ${data.home}/logs/failures.log. Only on this computer.`} />
         <Labeled label="Highlight time (ms)" hint="How long each field glows before JobForge acts on it.">
           <div className="flex gap-2">
             <Input type="number" min={0} max={3000} value={dwell} onChange={(e) => setDwell(e.target.value)} className="w-32" />
@@ -153,8 +155,9 @@ function PlatformsCard({ data }: { data: Settings }) {
     <Card title="Apply on these platforms" className="lg:col-span-2"
       action={<span className="font-mono text-[11px] text-faint">{off.length ? `${off.length} switched off` : "all on"}</span>}>
       <p className="mb-4 text-[13px] text-dim">
-        Switch a platform off and JobForge never applies there: not from the best-fit list, not even for a job you pick by hand.
-        Jobs from it still show up in your list. Every other platform is in Connections.
+        Switch a platform off and JobForge never applies to its jobs: not jobs whose form is there, not jobs found there
+        that link to a company's site, and it stops if a link moves there while applying. Not from the best-fit list, not
+        even for a job you pick by hand. The jobs still show in your list. Every other platform is in Connections.
       </p>
       <div className="grid gap-x-8 gap-y-1 md:grid-cols-2 xl:grid-cols-3">
         {data.popular_platforms.map((name) => (

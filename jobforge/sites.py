@@ -48,6 +48,38 @@ def platform_of(url: str | None) -> str:
 POPULAR = ("LinkedIn", "Indeed", "Naukri", "Workday", "Greenhouse", "Lever", "SuccessFactors", "Oracle", "Company site")
 
 
-def allowed(url: str | None, skip: Iterable[str]) -> bool:
-    """False when the job's platform is one you switched off."""
-    return platform_of(url) not in set(skip)
+# Job boards a job can be found on (the `source` search stored), by the platform name the switches use.
+SOURCES = {"indeed": "Indeed", "linkedin": "LinkedIn", "naukri": "Naukri", "glassdoor": "Glassdoor",
+           "google": "Google Jobs", "zip_recruiter": "ZipRecruiter"}
+
+
+def found_on(source: str | None) -> str | None:
+    """The board a job was found on ("Indeed" for a job JobSpy found on Indeed), or None when added by hand."""
+    return SOURCES.get((source or "").strip().lower())
+
+
+def blocked_by(url: str | None, source: str | None, skip: Iterable[str]) -> str | None:
+    """The switched-off platform that rules this job out, or None when it may be applied to.
+
+    Switching a platform off covers both jobs whose application lives there and jobs found there: an Indeed
+    listing that links to a company's Workday page counts as an Indeed job when Indeed is off."""
+    off = set(skip)
+    if not off:
+        return None
+    if (where := platform_of(url)) in off:
+        return where
+    if (board := found_on(source)) and board in off:
+        return board
+    return None
+
+
+def allowed(url: str | None, skip: Iterable[str], source: str | None = None) -> bool:
+    """False when the job's link or the board it was found on is a platform you switched off."""
+    return blocked_by(url, source, skip) is None
+
+
+def redirect_blocked(url: str | None, skip: Iterable[str]) -> str | None:
+    """A switched-off named platform a job's page moved to while applying (never "Company site": sign-in and
+    captcha pages on other domains are part of applying anywhere)."""
+    where = platform_of(url)
+    return where if where != "Company site" and where in set(skip) else None

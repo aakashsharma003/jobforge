@@ -254,3 +254,59 @@ def test_onboarding_lists_missing_details(fresh):
     o = fresh.get("/api/onboarding", headers=H).json()
     assert o["missing_details"] == ["Phone"] and o["steps"]["details"] is False
     assert o["pending"] == 0
+
+
+def test_a_platform_switched_off_covers_jobs_found_there(client):
+    """The bug: Indeed/LinkedIn off, yet jobs found on them (linking to company sites) were still applied to."""
+    from jobforge.apply.runner import pick_targets
+    from jobforge.config import load
+
+    client.put("/api/settings", headers=H, json={"skip_platforms": ["LinkedIn"]})  # job a: Workday link, found on LinkedIn
+    assert client.get("/api/overview", headers=H).json()["ready_now"] == 0
+    items = {j["id"]: j for j in client.get("/api/jobs", headers=H).json()["items"]}
+    assert items[client.ids[0]]["off"] == "LinkedIn" and items[client.ids[0]]["found_on"] == "LinkedIn"
+    assert items[client.ids[1]]["off"] is None
+    assert client.get(f"/api/jobs/{client.ids[0]}", headers=H).json()["off"] == "LinkedIn"
+    db, cfg = dbm.DB(client.home / "jobforge.db"), load(client.home)
+    assert pick_targets(db, cfg) == [] and pick_targets(db, cfg, [client.ids[0]]) == []
+    by = {p["name"]: p for p in client.get("/api/connections", headers=H).json()["platforms"]}
+    assert by["LinkedIn"]["found"] == 1 and by["LinkedIn"]["jobs"] == 0
+    client.put("/api/settings", headers=H, json={"skip_platforms": ["Indeed"]})  # nothing of Indeed's here
+    assert [j["id"] for j in pick_targets(db, load(client.home))] == [client.ids[0]]
+
+
+def test_platform_rules():
+    from jobforge import sites
+
+    assert sites.blocked_by("https://boards.greenhouse.io/x/jobs/1", "indeed", ["Indeed"]) == "Indeed"
+    assert sites.blocked_by("https://in.indeed.com/viewjob?jk=1", "", ["Indeed"]) == "Indeed"
+    assert sites.blocked_by("https://boards.greenhouse.io/x/jobs/1", "", ["Indeed"]) is None  # added by hand
+    assert sites.blocked_by("https://x.com/jobs/1", "INDEED ", ["Indeed"]) == "Indeed"  # case and spaces
+    assert sites.blocked_by("https://x.com/jobs/1", "indeed", []) is None
+    assert sites.redirect_blocked("https://acme.wd3.myworkdayjobs.com/en-US/x", ["Workday"]) == "Workday"
+    # a sign-in or captcha page elsewhere is part of applying, even with "Company site" off
+    assert sites.redirect_blocked("https://accounts.google.com/signin", ["Company site"]) is None
+    assert sites.redirect_blocked(None, ["Workday"]) is None
+
+
+def test_failure_log_api(client):
+    from jobforge.db import DB
+
+    db = DB(client.home / "jobforge.db")
+    db.record_application(client.ids[1], "dry_run", "needs_input", "missing_info", "questions only you can answer", "",
+                          3, 0, 0, "gemini")
+    db.record_application(client.ids[0], "dry_run", "blocked", "login", "needs an account", "", 5, 0, 0, "gemini")
+    db.record_application(client.ids[0], "dry_run", "ready", "none", "filled", "", 5, 0, 0, "gemini")
+    r = client.get("/api/failures", headers=H).json()
+    assert r["entries"] == [] and r["history_failures"] == 2 and r["enabled"] is True
+    assert client.post("/api/failures/rebuild", headers=H).json()["count"] == 2
+    r = client.get("/api/failures", headers=H).json()
+    assert {e["gap"] for e in r["entries"]} == {"Answers only you can give", "Sites that need an account"}
+    needs = next(e for e in r["entries"] if e["status"] == "needs_input")
+    assert needs["missing"] == ["What is your expected CTC?"] and needs["found_on"] == "Naukri"
+    assert r["summary"]["missing"] == [["What is your expected CTC?", 1]]
+    text = client.get("/api/failures/text", headers=H).json()["text"]
+    assert "Missing data:\n  - What is your expected CTC?" in text and "What would fix it:" in text
+    assert client.put("/api/settings", headers=H, json={"failure_log": False}).json()["settings"]["failure_log"] is False
+    client.delete("/api/failures", headers=H)
+    assert client.get("/api/failures", headers=H).json()["entries"] == []

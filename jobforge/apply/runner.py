@@ -18,7 +18,7 @@ from typing import Any
 from playwright.async_api import BrowserContext
 
 from jobforge import db as dbm
-from jobforge import sites
+from jobforge import failures, sites
 from jobforge.apply import live, naukri
 from jobforge.apply.agent import Outcome, open_browser
 from jobforge.config import Config
@@ -36,7 +36,7 @@ def pick_targets(db: DB, cfg: Config, job_ids: list[str] | None = None, top: int
     """The jobs to apply to: these ids, or the best-ranked ones at or above your minimum score. Never a job on a
     platform you switched off, even one you picked."""
     on = [j for j in ((db.job(i) for i in job_ids) if job_ids else db.jobs(dbm.RANKED, limit=2000)) if j
-          and sites.allowed(j["url"], cfg.skip_platforms)]
+          and sites.allowed(j["url"], cfg.skip_platforms, j["source"])]
     if job_ids:
         return on
     return [j for j in on if (j["score"] or 0) >= cfg.min_score][:top]
@@ -192,6 +192,23 @@ class Runner:
             work = apply_job(ctx, job, self.db, self.llm, self.cfg, mode, confirm, log=log, **kwargs)
 
         before = set(ctx.pages)
+        # A link may move on to a platform you switched off (a company page forwarding to Workday, say): stop there.
+        moved: dict[str, str] = {}
+
+        def watch_frame(frame: Any) -> None:
+            if frame.parent_frame is not None or moved or self._task is None:
+                return
+            if where := sites.redirect_blocked(frame.url, self.cfg.skip_platforms):
+                moved.update(to=where, url=frame.url)
+                log(f"this job moved to {where}, which you switched off: stopping it")
+                self._task.cancel()
+
+        def watch_page(page: Any) -> None:
+            page.on("framenavigated", watch_frame)
+
+        for page in ctx.pages:
+            watch_page(page)
+        ctx.on("page", watch_page)
         if view:
             view.on_change = lambda: self.emit("run_state", self.state.public(view))  # Pause/Continue pressed in Chrome
             view.on_activity = lambda verb, text: self.emit(  # every phase and action, for the app's timeline
@@ -204,23 +221,38 @@ class Runner:
         except TimeoutError:
             out = Outcome("failed", "timeout", f"stopped after {JOB_TIMEOUT_S // 60} minutes", seconds=JOB_TIMEOUT_S)
         except asyncio.CancelledError:
-            if not self.state.stopping:
+            if moved:
+                out = Outcome("skipped", "platform_off", f"the application moved to {moved['to']}, which you switched off "
+                              f"({moved['url'][:120]})", seconds=round(time.monotonic() - started, 1))
+            elif not self.state.stopping:
                 raise
-            out = Outcome("failed", "cancelled", "stopped by you", seconds=round(time.monotonic() - started, 1))
+            else:
+                out = Outcome("failed", "cancelled", "stopped by you", seconds=round(time.monotonic() - started, 1))
         except Exception as error:  # noqa: BLE001  One broken job never ends the batch.
             out = Outcome("failed", "error", f"{type(error).__name__}: {str(error)[:300]}",
                           seconds=round(time.monotonic() - started, 1))
         finally:
             self._task = None
+            ctx.remove_listener("page", watch_page)
+            for page in ctx.pages:
+                with contextlib.suppress(Exception):
+                    page.remove_listener("framenavigated", watch_frame)
             if view:
                 await view.end_job()
             for tab in [p for p in ctx.pages if p not in before]:  # one job at a time: its tabs close with it
                 with contextlib.suppress(Exception):
                     await tab.close()
-        status = {"ready": dbm.READY}.get(out.status, out.status)
+        status = {"ready": dbm.READY, "skipped": dbm.SKIPPED}.get(out.status, out.status)
         self.db.set_job(job["id"], status=status)
         self.db.record_application(job["id"], mode, out.status, out.reason, out.summary, out.proof, out.steps,
                                    self.llm.usage.input_tokens, self.llm.usage.output_tokens, self.llm.name)
+        if self.cfg.failure_log and failures.is_failure(out.status, out.reason):
+            asked = [r["question"] for r in self.db.conn.execute(
+                "SELECT question FROM pending_questions WHERE job_id=?", (job["id"],))]
+            entry = failures.build(job, mode, out.status, out.reason, out.summary, missing=[*out.missing, *asked],
+                                   steps=out.steps, seconds=out.seconds, model=self.llm.name, proof=out.proof)
+            failures.record(self.cfg.home, entry)
+            self.emit("failure_logged", {"gap": entry.gap, "kind": entry.kind})
         return out
 
 

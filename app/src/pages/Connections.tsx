@@ -117,7 +117,9 @@ export function ConnectionsPage({ go }: { go: Go }) {
                 <td className="py-3">{p.enabled ? <Badge tone={LEVEL[p.level].tone}>{LEVEL[p.level].label}</Badge>
                   : <Badge>Switched off</Badge>}</td>
                 <td className="py-3 pr-4 text-[12.5px] leading-snug text-dim">{p.how}</td>
-                <Num v={p.jobs} />
+                <td className="py-3 text-right font-mono text-[13px]" title={p.found ? `${p.found} found on ${p.name}; ${p.jobs} apply on ${p.name} itself` : undefined}>
+                  {p.jobs}{p.found > p.jobs ? <span className="block text-[10.5px] text-faint">{p.found} found</span> : null}
+                </td>
                 <Num v={p.ready} />
                 <Num v={p.applied} tone="text-ok" />
                 <Num v={p.needs_input} tone="text-warn" />
